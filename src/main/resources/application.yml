@@ -12,6 +12,17 @@ spring:
     open-in-view: false
   flyway:
     locations: classpath:db/migration
+  mvc:
+    # Errors as RFC 9457 problem details (application/problem+json).
+    problemdetails:
+      enabled: true
+
+# The API documentation is public on purpose: it only describes the endpoints.
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
 
 management:
   endpoints:
@@ -23,7 +34,13 @@ monitor:
   interval: PT60S
   default-timeout: PT10S
   retention: P90D
+  incidents:
+    failure-threshold: 2
   # Targets usually come from the environment, for example:
   #   MONITOR_TARGETS_0_NAME=api
   #   MONITOR_TARGETS_0_URL=https://api.example.com/health
   targets: []
+  # Secrets (admin password, Brevo API key) only as environment variables:
+  #   MONITOR_ADMIN_PASSWORD, MONITOR_ALERTS_EMAIL_API_KEY
+  #   MONITOR_ALERTS_EMAIL_FROM, MONITOR_ALERTS_EMAIL_TO=a@example.com,b@example.com
+  #   MONITOR_HEARTBEAT_URL=https://hc-ping.com/<uuid>

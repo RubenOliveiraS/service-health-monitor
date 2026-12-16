@@ -9,4 +9,6 @@ public interface MonitoredServiceRepository extends JpaRepository<MonitoredServi
     Optional<MonitoredService> findByName(String name);
 
     List<MonitoredService> findByEnabledTrueOrderByNameAsc();
+
+    List<MonitoredService> findAllByOrderByNameAsc();
 }

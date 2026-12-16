@@ -1,29 +1,54 @@
 # service-health-monitor
 
-A small Spring Boot service that checks the health endpoints of web services every
-minute, stores every result in PostgreSQL and (next step) opens and closes incidents
-when a service goes down and comes back.
+A Spring Boot service that checks the health endpoints of web services every minute,
+stores every result in PostgreSQL, opens an incident when a service goes down,
+emails when it goes down and when it recovers, and serves a REST API for a public
+status page.
 
 It lives outside the services it watches on purpose: a monitor that runs on the same
 platform as the app goes down with it and cannot report the outage.
 
-## What it does today
+## How it works
 
-- Reads the list of targets from configuration and keeps the `monitored_service`
-  table in sync at startup (new targets are added, changed ones updated, removed ones
-  disabled but kept with their history).
-- Every interval, sends one `GET` to each enabled target in parallel (virtual threads)
-  and records whether it answered the expected status code, the response time and the
-  reason when it did not (timeout, connection refused, wrong status…). Redirects are
-  not followed: a health endpoint that starts redirecting is treated as a failure.
-- Deletes results older than the retention period (90 days by default) once a day.
-- The schema is managed by Flyway; Hibernate only validates it. PostgreSQL enforces at
-  most one open incident per service with a partial unique index.
+1. **Targets** come from configuration and are kept in sync with the
+   `monitored_service` table at startup (new ones added, changed ones updated, removed
+   ones disabled but kept with their history).
+2. **Every interval** it sends one `GET` to each enabled target in parallel (virtual
+   threads) and stores whether the exact expected status arrived in time, the response
+   time and, if not, why (timeout, connection refused, wrong status…). Redirects are
+   not followed: a health endpoint that starts redirecting counts as a failure.
+3. **Incidents**: when the last N checks of a service (2 by default) have all failed,
+   an incident is opened, starting at the first failure of that streak. The first
+   successful check closes it. PostgreSQL guarantees at most one open incident per
+   service (partial unique index).
+4. **Alerts** are sent only after the incident has been committed to the database:
+   always to the log, and by email through Brevo's API when configured. A failing
+   channel is logged and never stops the monitoring.
+5. **Heartbeat**: after every complete run it pings an external "dead man's switch"
+   (for example healthchecks.io), so an outage of the monitor itself is noticed too.
+6. **Retention**: results older than 90 days are deleted once a day.
+
+## REST API
+
+Interactive documentation at `/swagger-ui.html` (OpenAPI JSON at `/v3/api-docs`).
+
+| Method and path | Access | Returns |
+|---|---|---|
+| `GET /api/status` | public | Overall state and, per service: state, last check, response time, uptime over 24 h and 90 days |
+| `GET /api/services/{name}/uptime?days=90` | public | Uptime per UTC day (every day of the range, also days without data) |
+| `GET /api/incidents?service=&page=&size=` | public | Incidents, newest first, paginated |
+| `GET /api/admin/services` | admin | Every service with its URL, settings and last error |
+| `POST /api/admin/checks` | admin | Runs the checks now (409 if a run is already in progress) |
+| `GET /actuator/health` | public | Health of the monitor itself |
+
+Public endpoints never expose URLs or raw error messages; those are for the admin
+endpoints only. Errors are returned as RFC 9457 problem details. Anything not listed
+above is denied.
 
 ## Stack
 
 Java 21 · Spring Boot 4 · Spring Data JPA / Hibernate · Flyway · PostgreSQL 16 ·
-JUnit 5 · AssertJ · Testcontainers
+Spring Security · springdoc-openapi · JUnit 5 · AssertJ · MockMvc · Testcontainers
 
 ## Running it
 
@@ -39,6 +64,13 @@ export MONITOR_TARGETS_0_URL=https://api.example.com/health
 export MONITOR_TARGETS_1_NAME=scheduler
 export MONITOR_TARGETS_1_URL=https://api.example.com/health/scheduler
 
+# Optional
+export MONITOR_ADMIN_PASSWORD=...                       # at least 12 characters
+export MONITOR_ALERTS_EMAIL_API_KEY=...                 # Brevo API key
+export MONITOR_ALERTS_EMAIL_FROM=monitor@example.com
+export MONITOR_ALERTS_EMAIL_TO=ops@example.com,dev@example.com
+export MONITOR_HEARTBEAT_URL=https://hc-ping.com/<uuid>
+
 ./mvnw spring-boot:run
 ```
 
@@ -51,6 +83,12 @@ export MONITOR_TARGETS_1_URL=https://api.example.com/health/scheduler
 | `monitor.targets[n].url` | — | URL to request |
 | `monitor.targets[n].expected-status` | `200` | Status code that counts as "up" |
 | `monitor.targets[n].timeout` | default timeout | Per-target timeout |
+| `monitor.incidents.failure-threshold` | `2` | Consecutive failures that open an incident |
+| `monitor.admin.username` / `password` | `admin` / none | Admin credentials; without a password the admin endpoints are closed |
+| `monitor.alerts.email.api-key`, `from`, `to` | none | Email alerts through Brevo; off unless all three are set |
+| `monitor.heartbeat.url` | none | URL pinged after every complete run |
+
+Secrets (admin password, Brevo key) belong in environment variables, never in files.
 
 ## Tests
 
@@ -58,22 +96,27 @@ export MONITOR_TARGETS_1_URL=https://api.example.com/health/scheduler
 ./mvnw verify
 ```
 
-Integration tests run against a real PostgreSQL started with Testcontainers (Docker
-required). Without Docker, point them at an empty database instead:
+43 tests. Integration tests run against a real PostgreSQL started with Testcontainers
+(Docker required). Without Docker, point them at an empty database instead:
 
 ```bash
 TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/health_monitor_test \
 TEST_DATABASE_USER=postgres ./mvnw verify
 ```
 
-HTTP checks are tested against a local stub server, so no test needs the internet.
+HTTP calls (checks, Brevo, heartbeat) are tested against a local stub server, so no
+test needs the internet.
+
+## Limitations
+
+- One instance at a time: two instances would both run the checks. Running several
+  would need a shared lock (for example ShedLock on the database).
+- Alerts are sent synchronously after the commit, so a slow email provider delays the
+  next run by up to its timeout (10 s).
 
 ## Roadmap
 
-1. ~~Targets, scheduled checks, results in PostgreSQL, retention~~ (done)
-2. Incidents (two failed checks in a row open one, a successful check closes it),
-   email alerts, REST API for current status, incidents and 90-day uptime,
-   OpenAPI documentation, and a dead man's switch ping so the monitor's own outages
-   are noticed
+1. ~~Targets, scheduled checks, results in PostgreSQL, retention~~
+2. ~~Incidents, email alerts, heartbeat, REST API with Spring Security and OpenAPI~~
 3. Public status page (TypeScript), Docker image and CI with GitHub Actions
 4. Deployment on Kubernetes (k3s) with infrastructure defined in Terraform

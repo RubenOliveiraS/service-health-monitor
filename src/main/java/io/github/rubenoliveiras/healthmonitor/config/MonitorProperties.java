@@ -19,7 +19,7 @@ import org.springframework.validation.annotation.Validated;
 public record MonitorProperties(
         @NotNull Duration interval,
         @NotNull Duration defaultTimeout,
-        @Valid List<Target> targets) {
+        List<@Valid Target> targets) {
 
     public MonitorProperties {
         targets = targets == null ? List.of() : List.copyOf(targets);
