@@ -1,13 +1,19 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The real deployment, first used for OuScouting.
+# The real deployment, first used for OuScouting. Needs cert-manager in the cluster
+# (k8s/cluster/cert-manager.yaml, installed by infra/oci) and the two secret files
+# below. See k8s/README.md.
 # Also here: the namespace of a layer only reaches what that layer adds, such as
-# the ConfigMap and the Secret generated below.
+# the ConfigMap and the Secrets generated below.
 namespace: health-monitor
 
 resources:
   - ../../base
+  - tls.yaml
+
+components:
+  - ../../components/backup
 
 images:
   - name: ghcr.io/rubenoliveiras/service-health-monitor
@@ -21,12 +27,16 @@ configMapGenerator:
       - config.env
 
 secretGenerator:
+  # Not in git (see .gitignore): copy the .example files and fill them in.
   - name: monitor-secrets
-    # Not in git (see .gitignore): copy secrets.env.example and fill it in.
     envs:
       - secrets.env
+  - name: backup-secrets
+    envs:
+      - backup.env
 
 patches:
+  - path: ingress-tls.yaml
   - target:
       kind: Ingress
       name: monitor

@@ -1,0 +1,21 @@
+# cert-manager, which obtains and renews the TLS certificates (Let's Encrypt).
+#
+# It is a cluster-wide add-on, installed once per cluster, so it lives apart from the
+# application. On k3s, a HelmChart is installed by k3s's own Helm controller: no Helm
+# on your machine. The Terraform in infra/oci puts this file in k3s's auto-deploy
+# folder when the machine is created; to upgrade, change the version and apply it
+# with kubectl.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cert-manager
+  namespace: kube-system
+spec:
+  repo: https://charts.jetstack.io
+  chart: cert-manager
+  version: v1.21.3
+  targetNamespace: cert-manager
+  createNamespace: true
+  valuesContent: |-
+    crds:
+      enabled: true

@@ -1,0 +1,114 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  labels:
+    app.kubernetes.io/name: postgres-backup
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "17 3 * * *"
+  timeZone: Europe/Madrid
+  # Never two backups at once, and a missed run (node down) is still done within the hour.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: postgres-backup
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # 1. Dump the database to a file shared with the next container. The custom
+            #    format is compressed and lets pg_restore pick what to restore.
+            #    It waits for PostgreSQL first: a new pod's network policy takes a
+            #    second or two to apply, and until then the connection is refused.
+            - name: dump
+              image: postgres:16-alpine
+              command:
+                - sh
+                - -c
+                - |
+                  for attempt in $(seq 1 30); do
+                    pg_isready --quiet --timeout=2 && break
+                    sleep 2
+                  done
+                  exec pg_dump --format=custom --file=/backup/monitor.dump
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGUSER
+                  value: monitor
+                - name: PGDATABASE
+                  value: monitor
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: monitor-secrets
+                      key: DATABASE_PASSWORD
+              securityContext: &hardened
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            # 2. Upload it with a name that says when it was taken, then tell the
+            #    heartbeat service, so a backup that stops happening is noticed.
+            - name: upload
+              image: curlimages/curl:8.23.0
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  name="monitor-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  curl --fail --silent --show-error --retry 3 \
+                    --upload-file /backup/monitor.dump "${BACKUP_UPLOAD_URL}${name}"
+                  echo "Uploaded ${name}: $(wc -c < /backup/monitor.dump) bytes"
+                  if [ -n "${BACKUP_HEARTBEAT_URL:-}" ]; then
+                    curl --fail --silent --show-error --retry 3 --output /dev/null "${BACKUP_HEARTBEAT_URL}"
+                  fi
+              env:
+                - name: BACKUP_UPLOAD_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-secrets
+                      key: BACKUP_UPLOAD_URL
+                - name: BACKUP_HEARTBEAT_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-secrets
+                      key: BACKUP_HEARTBEAT_URL
+                      optional: true
+              securityContext: *hardened
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { memory: 64Mi }
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                  readOnly: true
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: 1Gi

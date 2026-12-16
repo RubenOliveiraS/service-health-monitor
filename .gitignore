@@ -11,3 +11,10 @@ web/node_modules/
 
 # Kubernetes secrets, filled in by hand
 k8s/overlays/*/secrets.env
+k8s/overlays/*/backup.env
+
+# Terraform: local state (holds the backup upload URL), plugins and real variables
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/terraform.tfvars

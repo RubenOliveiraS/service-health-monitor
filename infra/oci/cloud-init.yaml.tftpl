@@ -1,0 +1,32 @@
+#cloud-config
+# Runs once, on the machine's first boot. Changing this file later does nothing to a
+# machine that already exists (compute.tf tells Terraform to ignore it).
+
+package_update: true
+package_upgrade: true
+
+write_files:
+  - path: /usr/local/sbin/open-firewall-for-k3s
+    permissions: "0755"
+    encoding: b64
+    content: ${firewall_script}
+  # k3s reads its options from here.
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      # The kubeconfig holds cluster-admin credentials: root only.
+      write-kubeconfig-mode: "0600"
+      # Secrets are stored encrypted in k3s's database, not just base64-encoded.
+      secrets-encryption: true
+  # Everything in this folder is applied by k3s when it starts.
+  - path: /var/lib/rancher/k3s/server/manifests/cert-manager.yaml
+    permissions: "0600"
+    encoding: b64
+    content: ${cert_manager}
+
+runcmd:
+  - /usr/local/sbin/open-firewall-for-k3s
+  # The installer of this exact k3s release; it checks the SHA-256 of what it downloads.
+  - curl -sfL -o /tmp/install-k3s.sh '${k3s_installer_url}'
+  - INSTALL_K3S_VERSION='${k3s_version}' sh /tmp/install-k3s.sh
+  - rm -f /tmp/install-k3s.sh

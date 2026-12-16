@@ -1,8 +1,9 @@
 # Kubernetes
 
 Manifests to run the monitor and its PostgreSQL database on a single-node
-[k3s](https://k3s.io) cluster, written with Kustomize: a `base` with everything shared
-and one overlay per place it runs.
+[k3s](https://k3s.io) cluster, written with Kustomize: a `base` with everything shared,
+a reusable component for backups, and one overlay per place it runs. The machine and
+the cluster itself are created with Terraform: see [`infra/`](../infra/README.md).
 
 ```
 k8s/
@@ -12,9 +13,13 @@ k8s/
 │   ├── postgres.yaml           StatefulSet + headless Service of PostgreSQL
 │   ├── ingress.yaml            Ingress for the status page (Traefik)
 │   └── network-policies.yaml   who may talk to whom
+├── components/
+│   └── backup/                 nightly pg_dump uploaded to a URL (Object Storage)
+├── cluster/
+│   └── cert-manager.yaml       cluster add-on: certificates from Let's Encrypt
 └── overlays/
     ├── local/                  your own machine: local image, test passwords
-    └── production/             the real deployment: image from GHCR, real secrets
+    └── production/             GHCR image, real secrets, HTTPS, backups
 ```
 
 `kubectl kustomize k8s/overlays/<name>` prints what an overlay produces without
@@ -45,18 +50,22 @@ database volume included: `kubectl delete -k k8s/overlays/local`.
 
 ## Deploying it for real
 
-1. **Secrets.** Copy `overlays/production/secrets.env.example` to `secrets.env` in the
-   same folder and fill it in. The file is ignored by git; Kustomize turns it into a
-   Secret when you apply.
-2. **Image.** Set `newTag` in `overlays/production/kustomization.yaml` to the commit
-   you want to deploy: CI tags every image pushed from `main` with its commit SHA.
-   Rolling back is putting the previous SHA back.
-3. **Pulling the image.** While the package on GHCR is private the cluster needs
-   credentials: create a `docker-registry` Secret with a token that can read packages
-   and add it as `imagePullSecrets` to the Deployment. Once the package is public
-   nothing is needed.
-4. **DNS.** Point the host in the Ingress (`estado.ouscouting.com`) at the node.
-5. **Apply.** `kubectl apply -k k8s/overlays/production`.
+[`infra/README.md`](../infra/README.md) goes through it step by step, from creating
+the machine to checking the first backup. In short, the production overlay needs:
+
+1. **cert-manager** in the cluster (`cluster/cert-manager.yaml`; the machine created by
+   `infra/oci` installs it on its first boot).
+2. **Two secret files** next to its `kustomization.yaml`, copied from the `.example`
+   files: `secrets.env` (passwords, alerts) and `backup.env` (the backup upload URL).
+   Both are ignored by git; Kustomize turns them into Secrets when you apply.
+3. **The image tag**: set `newTag` to the commit to deploy (CI tags every image it
+   pushes with its commit SHA). Rolling back is putting the previous SHA back.
+4. **Access to the image**: while the package on GHCR is private, create a
+   `docker-registry` Secret with a token that can read packages and add it as
+   `imagePullSecrets` to the Deployment. Once the package is public nothing is needed.
+5. **DNS**: the host in the Ingress (`estado.ouscouting.com`) must point at the machine.
+
+Then `kubectl apply -k k8s/overlays/production`.
 
 Targets and the page title are in `overlays/production/config.env`. Changing them and
 applying again restarts the monitor with the new values: generated ConfigMaps and
@@ -93,15 +102,36 @@ so the data lives on the node's disk and survives restarts and redeploys). The
 headless Service gives it the stable name `postgres` inside the namespace.
 
 **Ingress.** Traefik, which k3s ships with, sends requests for the host to the
-monitor's Service. TLS is not set up yet.
+monitor's Service.
+
+**HTTPS (production).** The Ingress asks cert-manager for a certificate
+(`cert-manager.io/issuer`), and cert-manager obtains it from Let's Encrypt and renews
+it before it expires. Let's Encrypt checks the domain by fetching a token over plain
+HTTP from a short-lived solver pod, so a network policy lets the ingress controller
+reach those pods. A Traefik middleware redirects plain HTTP to HTTPS; it is attached to
+the application's Ingress only, so the token stays reachable over HTTP. Behind Traefik,
+Spring Boot sees that the request came over HTTPS and adds the
+`Strict-Transport-Security` header.
+
+**Backups (production, `components/backup`).** A CronJob runs every night at 03:17
+(Madrid time). An init container waits for PostgreSQL and writes a `pg_dump` in custom
+format to a shared `emptyDir`; then a curl container uploads it, named after the time
+it was taken, to `BACKUP_UPLOAD_URL`, and pings `BACKUP_HEARTBEAT_URL` if set. In
+production that URL can only add files to the bucket: see
+[`infra/README.md`](../infra/README.md) for how backups are protected and restored.
 
 **Network policies.** Everything entering a pod in the namespace is denied unless
 allowed:
 
 - the monitor accepts traffic only from the ingress controller (namespace
   `kube-system` on k3s);
-- PostgreSQL accepts traffic only from the monitor, and cannot open any connection
-  itself.
+- PostgreSQL accepts traffic only from the monitor and the backup job, and cannot open
+  any connection itself;
+- in production, cert-manager's solver pods accept traffic from the ingress controller.
+
+A new pod's policies take a second or two to apply, and until then its connections
+are refused. That is why both the monitor's init container and the backup job wait
+for PostgreSQL in a loop instead of trying once.
 
 The monitor's outgoing traffic is not restricted: it has to reach the services it
 checks, the email provider and the heartbeat URL.
@@ -132,12 +162,24 @@ On a local k3s cluster (v1.37) with both amd64 and arm64 images:
   answers 503) and starting it again brings everything back, with the stored results
   still there.
 
-CI renders both overlays and validates them against the Kubernetes schemas with
-kubeconform on every run.
+Week 5 added, on the same cluster with the local overlay plus the backup component and
+the redirect:
 
-## Not done yet
+- plain HTTP is redirected to HTTPS, and HTTPS serves the page with the
+  `Strict-Transport-Security` header;
+- a backup job uploads the dump to a stand-in for the write-only URL;
+- restoring that dump brings back data deleted after the backup.
 
-- **TLS** for the status page (week 5, with Let's Encrypt).
-- **Backups** of the database: today the data is on one disk only.
-- **The cluster itself**: a k3s node on an Oracle Cloud ARM virtual machine, created
-  with Terraform (week 5).
+cert-manager and Let's Encrypt need a real domain, so they are first checked on the
+real deployment.
+
+CI renders both overlays and validates them, and `cluster/`, against the Kubernetes
+schemas (and those of cert-manager, Traefik and k3s) with kubeconform on every run.
+
+## Limits
+
+- **One node.** If the machine goes down, so does everything on it; the backups are
+  what survives. More nodes and a managed database would remove that, at a cost this
+  project does not justify.
+- **Deploys are by hand** (`kubectl apply`). Automating them (a CI job with cluster
+  access, or a GitOps tool such as Argo CD or Flux in the cluster) is the next step.

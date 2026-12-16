@@ -1,0 +1,14 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitor
+  annotations:
+    # cert-manager sees this and creates the certificate for the hosts under tls.
+    cert-manager.io/issuer: letsencrypt
+    # <namespace>-<name> of the Middleware in tls.yaml.
+    traefik.ingress.kubernetes.io/router.middlewares: health-monitor-redirect-https@kubernetescrd
+spec:
+  tls:
+    - hosts:
+        - estado.ouscouting.com
+      secretName: monitor-tls

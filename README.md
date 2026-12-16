@@ -3,7 +3,9 @@
 A Spring Boot service that checks the health endpoints of web services every minute,
 stores every result in PostgreSQL, opens an incident when a service goes down,
 emails when it goes down and when it recovers, and serves a public status page and a
-REST API. It ships as a multi-architecture Docker image and runs on Kubernetes (k3s).
+REST API. It ships as a multi-architecture Docker image and runs on Kubernetes (k3s),
+on an ARM machine in Oracle Cloud created with Terraform, with HTTPS and nightly
+backups.
 
 ![Status page](docs/status-page.png)
 
@@ -60,7 +62,8 @@ above is denied.
 - **Status page:** TypeScript · Vite · no framework (plain DOM, under 6 kB gzipped)
 - **Tests:** JUnit 5 · AssertJ · MockMvc · Testcontainers · Vitest · jsdom
 - **Delivery:** Docker (multi-stage, non-root, amd64 and arm64) · Kubernetes (k3s) with
-  Kustomize · GitHub Actions · GitHub Container Registry
+  Kustomize · cert-manager and Let's Encrypt · GitHub Actions · GitHub Container Registry
+- **Infrastructure:** Terraform · Oracle Cloud (Always Free ARM machine, Object Storage)
 
 ## Running it
 
@@ -95,7 +98,14 @@ kubectl apply -k k8s/overlays/local     # then open http://status.localhost/
 ```
 
 [`k8s/README.md`](k8s/README.md) explains each piece (probes, network policies, Pod
-Security, the database volume) and how to deploy it for real.
+Security, the database volume, HTTPS, backups).
+
+### In Oracle Cloud
+
+[`infra/README.md`](infra/README.md) is the step-by-step guide to the real deployment:
+Terraform creates the network, the firewall, the ARM machine (which installs k3s and
+cert-manager on its first boot) and the backup bucket; then the production overlay
+goes on top.
 
 ### From the source
 
@@ -151,8 +161,9 @@ default 30, and the readiness group reports the monitor as not ready until it is
 ## Tests
 
 ```bash
-./mvnw verify                 # service: 47 tests
-cd web && npm ci && npm test  # status page: 32 tests
+./mvnw verify                          # service: 47 tests
+cd web && npm ci && npm test           # status page: 32 tests
+cd infra/oci && terraform init && terraform test   # infrastructure: 8 checks of the plan
 ```
 
 Integration tests run against a real PostgreSQL started with Testcontainers
@@ -164,7 +175,8 @@ TEST_DATABASE_USER=postgres ./mvnw verify
 ```
 
 HTTP calls (checks, Brevo, heartbeat) are tested against a local stub server, so no
-test needs the internet. The page is tested with Vitest: the formatting rules, both
+test needs the internet. The Terraform tests use mocked providers, so they need no
+cloud account either. The page is tested with Vitest: the formatting rules, both
 languages, and the rendering in jsdom, including that names from the API can never be
 read as HTML.
 
@@ -174,14 +186,15 @@ that.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs four jobs:
+`.github/workflows/ci.yml` runs five jobs:
 
 1. **web**: type check, tests and build of the page.
 2. **backend**: `./mvnw verify`, with PostgreSQL in Testcontainers.
-3. **manifests**: renders both Kubernetes overlays and validates them against the
-   Kubernetes schemas with kubeconform (downloaded at a fixed version and checked
-   against its SHA-256).
-4. **image**: once the other three pass, builds the Docker image (layers cached between
+3. **manifests**: renders both Kubernetes overlays and validates them, and the cluster
+   add-ons, against the Kubernetes schemas and those of cert-manager, Traefik and k3s
+   with kubeconform (downloaded at a fixed version and checked against its SHA-256).
+4. **terraform**: `fmt`, `init` with the committed lock file, `validate` and the tests.
+5. **image**: once web, backend and manifests pass, builds the Docker image (layers cached between
    runs), starts it next to a PostgreSQL container and checks the health endpoint, the
    page and the API, and that it does not run as root. On `main` it builds it for amd64
    and arm64 and pushes it to `ghcr.io/rubenoliveiras/service-health-monitor`, tagged
@@ -203,6 +216,10 @@ on every push and pull request.
   same origin only, no framing).
 - Hashed files under `/assets` are cached for a year; `index.html` is never cached, so
   a new release is picked up at once.
+- In production: HTTPS only (plain HTTP is redirected) with HSTS; SSH open only to the
+  administrator's address; the Kubernetes API not public; Secrets encrypted at rest.
+- Backups go to a bucket through a URL that can only add files, and each backup is
+  locked for 30 days, so someone who takes over the cluster cannot destroy them.
 
 ## Limitations
 
@@ -212,6 +229,8 @@ on every push and pull request.
   next run by up to its timeout (10 s).
 - On Kubernetes, a deploy stops the old pod before starting the new one (the single
   instance rule above), so the page is down for a few seconds.
+- It runs on a single machine: if it fails, the page is down until it is replaced and
+  the last backup restored.
 
 ## Roadmap
 
@@ -219,5 +238,5 @@ on every push and pull request.
 2. ~~Incidents, email alerts, heartbeat, REST API with Spring Security and OpenAPI~~
 3. ~~Public status page (TypeScript), Docker image and CI with GitHub Actions~~
 4. ~~Kubernetes manifests (k3s, Kustomize), multi-architecture image, manifest checks in CI~~
-5. Infrastructure in Terraform (a k3s node on an Oracle Cloud ARM virtual machine), TLS,
-   database backups and the real deployment
+5. ~~Infrastructure in Terraform (a k3s machine on Oracle Cloud), HTTPS, database backups~~
+6. The real deployment for OuScouting, then automatic deploys (GitOps)
