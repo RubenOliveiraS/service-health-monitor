@@ -4,7 +4,6 @@ import io.github.rubenoliveiras.healthmonitor.incident.IncidentOpened;
 import io.github.rubenoliveiras.healthmonitor.incident.IncidentResolved;
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -79,9 +78,5 @@ public class BrevoEmailAlertSender implements AlertSender {
         } catch (RestClientException e) {
             log.error("Could not send alert email '{}': {}", subject, e.getMessage());
         }
-    }
-
-    List<String> recipients() {
-        return properties.to();
     }
 }
