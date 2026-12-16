@@ -5,6 +5,11 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/health_monitor}
     username: ${DATABASE_USER:health_monitor}
     password: ${DATABASE_PASSWORD:health_monitor}
+    hikari:
+      # In milliseconds. Without the database, fail in 5 s instead of the default 30:
+      # the API answers with an error instead of hanging, and the readiness probe
+      # notices in time.
+      connection-timeout: 5000
   jpa:
     # Flyway owns the schema; Hibernate only checks that the entities match it.
     hibernate:
@@ -29,6 +34,16 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Kubernetes sends traffic only to a ready pod: without its database the
+        # monitor cannot answer, so it is not ready. Liveness leaves the database out
+        # on purpose: restarting the monitor would not bring the database back.
+        readiness:
+          include: readinessState,db
 
 monitor:
   interval: PT60S

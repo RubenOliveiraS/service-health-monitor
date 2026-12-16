@@ -61,8 +61,30 @@ jobs:
           path: target/surefire-reports/
           retention-days: 7
 
+  manifests:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Render both overlays and check them against the Kubernetes schemas
+        run: |
+          curl -sSfL -o kubeconform.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$KUBECONFORM_SHA256  kubeconform.tgz" | sha256sum -c -
+          tar xzf kubeconform.tgz kubeconform
+          # The production secrets are not in git: render with a placeholder.
+          printf 'DATABASE_PASSWORD=placeholder\n' > k8s/overlays/production/secrets.env
+          for overlay in local production; do
+            kubectl kustomize "k8s/overlays/$overlay" > "$RUNNER_TEMP/$overlay.yaml"
+          done
+          ./kubeconform -strict -summary "$RUNNER_TEMP/local.yaml" "$RUNNER_TEMP/production.yaml"
+
   image:
-    needs: [web, backend]
+    needs: [web, backend, manifests]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,6 +96,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          platforms: linux/amd64
           load: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
@@ -104,8 +127,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Also for ARM (the Oracle Cloud free machine). The build stages run on the runner's
+      # own CPU and come from the cache above; only the last stage, which copies files,
+      # is per platform, so no ARM emulation is needed.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:latest"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha

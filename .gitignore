@@ -8,3 +8,6 @@ target/
 # Built by web/ (npm run build)
 src/main/resources/static/
 web/node_modules/
+
+# Kubernetes secrets, filled in by hand
+k8s/overlays/*/secrets.env

@@ -3,7 +3,7 @@
 A Spring Boot service that checks the health endpoints of web services every minute,
 stores every result in PostgreSQL, opens an incident when a service goes down,
 emails when it goes down and when it recovers, and serves a public status page and a
-REST API.
+REST API. It ships as a multi-architecture Docker image and runs on Kubernetes (k3s).
 
 ![Status page](docs/status-page.png)
 
@@ -47,6 +47,7 @@ Interactive documentation at `/swagger-ui.html` (OpenAPI JSON at `/v3/api-docs`)
 | `GET /api/admin/services` | admin | Every service with its URL, settings and last error |
 | `POST /api/admin/checks` | admin | Runs the checks now (409 if a run is already in progress) |
 | `GET /actuator/health` | public | Health of the monitor itself |
+| `GET /actuator/health/liveness`, `/readiness` | public | The groups Kubernetes probes (readiness includes the database) |
 
 Public endpoints never expose URLs or raw error messages; those are for the admin
 endpoints only. Errors are returned as RFC 9457 problem details. Anything not listed
@@ -58,7 +59,8 @@ above is denied.
   PostgreSQL 16 · Spring Security · springdoc-openapi
 - **Status page:** TypeScript · Vite · no framework (plain DOM, under 6 kB gzipped)
 - **Tests:** JUnit 5 · AssertJ · MockMvc · Testcontainers · Vitest · jsdom
-- **Delivery:** Docker (multi-stage, non-root) · GitHub Actions · GitHub Container Registry
+- **Delivery:** Docker (multi-stage, non-root, amd64 and arm64) · Kubernetes (k3s) with
+  Kustomize · GitHub Actions · GitHub Container Registry
 
 ## Running it
 
@@ -74,8 +76,26 @@ docker run -p 8080:8080 \
 ```
 
 The image builds the page and the service in separate stages and runs on a JRE only,
-as a non-root user, with the heap sized from the container's memory limit
-(`MaxRAMPercentage=75`) and a Docker health check on `/actuator/health`.
+as a fixed non-root user (10001) that cannot write the application files, with the
+heap sized from the container's memory limit (`MaxRAMPercentage=75`) and a Docker
+health check on `/actuator/health`. The application is unpacked into Spring Boot's
+layers, so a new release only changes the small layer with the code, not the
+dependencies.
+
+It is published for `linux/amd64` and `linux/arm64`. The build stages always run on
+the machine doing the build and only the final stage, which runs no commands, is made
+per architecture, so the ARM image is built without emulation.
+
+### On Kubernetes
+
+```bash
+docker build -t service-health-monitor:local .
+docker save service-health-monitor:local | sudo k3s ctr images import -
+kubectl apply -k k8s/overlays/local     # then open http://status.localhost/
+```
+
+[`k8s/README.md`](k8s/README.md) explains each piece (probes, network policies, Pod
+Security, the database volume) and how to deploy it for real.
 
 ### From the source
 
@@ -121,8 +141,12 @@ the page with live reload and sends `/api` to the service on port 8080.
 | `monitor.alerts.email.api-key`, `from`, `to` | none | Email alerts through Brevo; off unless all three are set |
 | `monitor.heartbeat.url` | none | URL pinged after every complete run |
 | `monitor.status-page.title` | `Service status` | Title of the status page |
+| `spring.datasource.hikari.connection-timeout` | `5000` | Milliseconds to wait for a database connection before failing |
 
 Secrets (admin password, Brevo key) belong in environment variables, never in files.
+
+When the database is down, requests fail after 5 seconds instead of hanging for the
+default 30, and the readiness group reports the monitor as not ready until it is back.
 
 ## Tests
 
@@ -150,14 +174,21 @@ that.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs three jobs:
+`.github/workflows/ci.yml` runs four jobs:
 
 1. **web**: type check, tests and build of the page.
 2. **backend**: `./mvnw verify`, with PostgreSQL in Testcontainers.
-3. **image**: builds the Docker image (layers cached between runs), starts it next to
-   a PostgreSQL container and checks the health endpoint, the page and the API, and that
-   it does not run as root. On `main` it pushes the image to
-   `ghcr.io/rubenoliveiras/service-health-monitor`.
+3. **manifests**: renders both Kubernetes overlays and validates them against the
+   Kubernetes schemas with kubeconform (downloaded at a fixed version and checked
+   against its SHA-256).
+4. **image**: once the other three pass, builds the Docker image (layers cached between
+   runs), starts it next to a PostgreSQL container and checks the health endpoint, the
+   page and the API, and that it does not run as root. On `main` it builds it for amd64
+   and arm64 and pushes it to `ghcr.io/rubenoliveiras/service-health-monitor`, tagged
+   with the commit SHA and `latest`.
+
+Every action is pinned to a full commit SHA, not a tag, so a moved tag cannot change
+what runs.
 
 Actions minutes are limited for private repositories, so while this one is private the
 jobs run only when started by hand (Actions → CI → Run workflow); once public, they run
@@ -179,10 +210,14 @@ on every push and pull request.
   would need a shared lock (for example ShedLock on the database).
 - Alerts are sent synchronously after the commit, so a slow email provider delays the
   next run by up to its timeout (10 s).
+- On Kubernetes, a deploy stops the old pod before starting the new one (the single
+  instance rule above), so the page is down for a few seconds.
 
 ## Roadmap
 
 1. ~~Targets, scheduled checks, results in PostgreSQL, retention~~
 2. ~~Incidents, email alerts, heartbeat, REST API with Spring Security and OpenAPI~~
 3. ~~Public status page (TypeScript), Docker image and CI with GitHub Actions~~
-4. Deployment on Kubernetes (k3s) with infrastructure defined in Terraform
+4. ~~Kubernetes manifests (k3s, Kustomize), multi-architecture image, manifest checks in CI~~
+5. Infrastructure in Terraform (a k3s node on an Oracle Cloud ARM virtual machine), TLS,
+   database backups and the real deployment

@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+  labels:
+    app.kubernetes.io/name: service-health-monitor
+    app.kubernetes.io/component: monitor
+spec:
+  # One instance only: two would both run the checks and send every alert twice.
+  replicas: 1
+  # Recreate stops the old pod before starting the new one. A rolling update would run
+  # both for a while; the price is a few seconds without the page during a release.
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: service-health-monitor
+      app.kubernetes.io/component: monitor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: service-health-monitor
+        app.kubernetes.io/component: monitor
+    spec:
+      # The monitor never talks to the Kubernetes API, so it gets no token for it.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Waits for PostgreSQL, so the first start does not crash and restart a few times.
+        # -U is needed: uid 10001 has no name in this image, and without one pg_isready
+        # gives up before trying ("no attempt").
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U monitor -t 2; do sleep 2; done"]
+          securityContext: &hardened
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+      containers:
+        - name: monitor
+          image: ghcr.io/rubenoliveiras/service-health-monitor
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DATABASE_URL
+              value: jdbc:postgresql://postgres:5432/monitor
+            - name: DATABASE_USER
+              value: monitor
+          envFrom:
+            - configMapRef:
+                name: monitor-config
+            - secretRef:
+                name: monitor-secrets
+          # The JVM takes a while to start, more on a small ARM machine: up to 2 minutes
+          # before the liveness probe may restart it.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # A memory limit (the JVM sizes its heap from it) but no CPU limit: a CPU
+          # limit would throttle the JVM while it starts, for nothing in return here.
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 768Mi }
+          securityContext: *hardened
+          volumeMounts:
+            # The only writable place: Tomcat's temporary files.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monitor
+  labels:
+    app.kubernetes.io/name: service-health-monitor
+    app.kubernetes.io/component: monitor
+spec:
+  selector:
+    app.kubernetes.io/name: service-health-monitor
+    app.kubernetes.io/component: monitor
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

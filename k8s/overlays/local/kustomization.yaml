@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# A cluster on your own machine (k3d or k3s). See k8s/README.md.
+# Also here: the namespace of a layer only reaches what that layer adds, such as
+# the ConfigMap and the Secret generated below.
+namespace: health-monitor
+
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/rubenoliveiras/service-health-monitor
+    newName: service-health-monitor
+    newTag: local
+
+configMapGenerator:
+  - name: monitor-config
+    envs:
+      - config.env
+
+secretGenerator:
+  - name: monitor-secrets
+    # For a cluster on your own machine only: never use these values anywhere else.
+    literals:
+      - DATABASE_PASSWORD=local-only-database-password
+      - MONITOR_ADMIN_PASSWORD=local-only-admin-password
+
+patches:
+  - target:
+      kind: Ingress
+      name: monitor
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: status.localhost

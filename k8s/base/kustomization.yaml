@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# What every environment shares. The overlays add the namespace, the image tag, the
+# configuration (targets, title) and the secrets.
+namespace: health-monitor
+
+resources:
+  - namespace.yaml
+  - monitor.yaml
+  - postgres.yaml
+  - ingress.yaml
+  - network-policies.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: service-health-monitor
