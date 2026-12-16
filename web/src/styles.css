@@ -1,0 +1,379 @@
+/* Colours from the OuScouting palette ("Grafito y verde pino"): every colour has one
+   job. Green says "good", amber "degraded", crimson "down", grey "no data". */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --rule: #dde1e6;
+  --text: #161a20;
+  --text-2: #4e5866;
+  --text-3: #5f6976;
+  --accent: #1e5a45;
+  --focus: #1e5a45;
+
+  --ok: #0f6a50;
+  --ok-bg: #e6f3ed;
+  --ok-text: #0b4d3a;
+  --partial: #9a6b00;
+  --partial-bg: #fdf4d8;
+  --partial-text: #5e4300;
+  --major: #a82639;
+  --major-bg: #fbe9ec;
+  --major-text: #8c1d2e;
+  --none: #c9ced5;
+  --none-bg: #edeff2;
+  --none-text: #4e5866;
+
+  --tooltip-bg: #12161c;
+  --tooltip-text: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216;
+    --surface: #161a20;
+    --rule: #2a313b;
+    --text: #e6e9ee;
+    --text-2: #a9b1bc;
+    --text-3: #8c95a3;
+    --accent: #5fb38c;
+    --focus: #5fb38c;
+
+    --ok: #4cc79a;
+    --ok-bg: #12291f;
+    --ok-text: #a8e6cb;
+    --partial: #e0b33e;
+    --partial-bg: #2b2310;
+    --partial-text: #f2d58c;
+    --major: #f2808f;
+    --major-bg: #351820;
+    --major-text: #f9bdc6;
+    --none: #3a424d;
+    --none-bg: #1c222b;
+    --none-text: #a9b1bc;
+
+    --tooltip-bg: #e6e9ee;
+    --tooltip-text: #0f1216;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 16px 48px;
+  display: grid;
+  gap: 24px;
+}
+
+/* Header */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.top__title {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.top__updated {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* Overall banner: tinted panel with a 3px mark on the left */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border-radius: 4px;
+  border-left: 3px solid var(--level);
+  background: var(--level-bg);
+  color: var(--level-text);
+}
+
+.banner__text {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.banner__mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--level);
+  flex: none;
+}
+
+.banner--ok,
+.state--ok,
+.bar--ok {
+  --level: var(--ok);
+  --level-bg: var(--ok-bg);
+  --level-text: var(--ok-text);
+}
+
+.banner--partial,
+.state--partial,
+.bar--partial {
+  --level: var(--partial);
+  --level-bg: var(--partial-bg);
+  --level-text: var(--partial-text);
+}
+
+.banner--major,
+.state--major,
+.bar--major {
+  --level: var(--major);
+  --level-bg: var(--major-bg);
+  --level-text: var(--major-text);
+}
+
+.banner--none,
+.state--none,
+.bar--none {
+  --level: var(--none);
+  --level-bg: var(--none-bg);
+  --level-text: var(--none-text);
+}
+
+.notice {
+  padding: 10px 16px;
+  border-radius: 4px;
+  border-left: 3px solid var(--partial);
+  background: var(--partial-bg);
+  color: var(--partial-text);
+  font-size: 14px;
+}
+
+/* Sections */
+.block {
+  display: grid;
+  gap: 12px;
+}
+
+.block__title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.services,
+.incidents {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+.service,
+.incident {
+  padding: 16px 20px;
+}
+
+.service + .service,
+.incident + .incident {
+  border-top: 1px solid var(--rule);
+}
+
+.service {
+  display: grid;
+  gap: 10px;
+}
+
+.service__head,
+.incident__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.service__name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.service__alert {
+  color: var(--major-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.service__meta,
+.incident__when {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.service__meta span {
+  white-space: nowrap;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--level-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.state__mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--level);
+}
+
+/* 90 daily bars */
+.bars {
+  display: grid;
+  grid-template-columns: repeat(var(--days, 90), minmax(0, 1fr));
+  gap: 2px;
+  height: 34px;
+  touch-action: manipulation;
+}
+
+.bar {
+  border-radius: 1px;
+  background: var(--level);
+}
+
+.bar:hover {
+  opacity: 0.7;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -4px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.axis__total {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* Incidents */
+.incident {
+  display: grid;
+  gap: 4px;
+}
+
+.incident__service {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.foot {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 10;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skeleton {
+  height: 220px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+
+@media (max-width: 560px) {
+  .page {
+    padding-top: 24px;
+    gap: 20px;
+  }
+
+  .service,
+  .incident {
+    padding: 14px 16px;
+  }
+
+  .bars {
+    gap: 1px;
+    height: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    transition: opacity 120ms ease-out;
+  }
+}

@@ -30,7 +30,9 @@ public final class ApiModels {
                                 Instant downSince) {
     }
 
-    public record StatusResponse(OverallState overall, Instant generatedAt, List<ServiceStatus> services) {
+    /** @param title the status page title, from {@code monitor.status-page.title} */
+    public record StatusResponse(String title, OverallState overall, Instant generatedAt,
+                                 List<ServiceStatus> services) {
     }
 
     /** @param uptime percentage, null for a day without checks */

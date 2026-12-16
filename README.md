@@ -2,8 +2,10 @@
 
 A Spring Boot service that checks the health endpoints of web services every minute,
 stores every result in PostgreSQL, opens an incident when a service goes down,
-emails when it goes down and when it recovers, and serves a REST API for a public
-status page.
+emails when it goes down and when it recovers, and serves a public status page and a
+REST API.
+
+![Status page](docs/status-page.png)
 
 It lives outside the services it watches on purpose: a monitor that runs on the same
 platform as the app goes down with it and cannot report the outage.
@@ -27,6 +29,10 @@ platform as the app goes down with it and cannot report the outage.
 5. **Heartbeat**: after every complete run it pings an external "dead man's switch"
    (for example healthchecks.io), so an outage of the monitor itself is noticed too.
 6. **Retention**: results older than 90 days are deleted once a day.
+7. **Status page**: a small TypeScript page served by the monitor itself (same origin
+   as the API, so no CORS). It shows the overall state, 90 daily bars per service and
+   the recent incidents, refreshes every minute and follows the browser's language
+   (English or Spanish) and light or dark mode.
 
 ## REST API
 
@@ -34,6 +40,7 @@ Interactive documentation at `/swagger-ui.html` (OpenAPI JSON at `/v3/api-docs`)
 
 | Method and path | Access | Returns |
 |---|---|---|
+| `GET /` | public | The status page |
 | `GET /api/status` | public | Overall state and, per service: state, last check, response time, uptime over 24 h and 90 days |
 | `GET /api/services/{name}/uptime?days=90` | public | Uptime per UTC day (every day of the range, also days without data) |
 | `GET /api/incidents?service=&page=&size=` | public | Incidents, newest first, paginated |
@@ -47,14 +54,36 @@ above is denied.
 
 ## Stack
 
-Java 21 · Spring Boot 4 · Spring Data JPA / Hibernate · Flyway · PostgreSQL 16 ·
-Spring Security · springdoc-openapi · JUnit 5 · AssertJ · MockMvc · Testcontainers
+- **Service:** Java 21 · Spring Boot 4 · Spring Data JPA / Hibernate · Flyway ·
+  PostgreSQL 16 · Spring Security · springdoc-openapi
+- **Status page:** TypeScript · Vite · no framework (plain DOM, under 6 kB gzipped)
+- **Tests:** JUnit 5 · AssertJ · MockMvc · Testcontainers · Vitest · jsdom
+- **Delivery:** Docker (multi-stage, non-root) · GitHub Actions · GitHub Container Registry
 
 ## Running it
 
-Requirements: Java 21 and a PostgreSQL database.
+### With Docker
 
 ```bash
+docker build -t service-health-monitor .
+docker run -p 8080:8080 \
+  -e DATABASE_URL=jdbc:postgresql://db.example.com:5432/health_monitor \
+  -e DATABASE_USER=health_monitor -e DATABASE_PASSWORD=... \
+  -e MONITOR_TARGETS_0_NAME=api -e MONITOR_TARGETS_0_URL=https://api.example.com/health \
+  service-health-monitor
+```
+
+The image builds the page and the service in separate stages and runs on a JRE only,
+as a non-root user, with the heap sized from the container's memory limit
+(`MaxRAMPercentage=75`) and a Docker health check on `/actuator/health`.
+
+### From the source
+
+Requirements: Java 21, Node 22 and a PostgreSQL database.
+
+```bash
+(cd web && npm ci && npm run build)   # builds the page into src/main/resources/static
+
 export DATABASE_URL=jdbc:postgresql://localhost:5432/health_monitor
 export DATABASE_USER=health_monitor
 export DATABASE_PASSWORD=...
@@ -70,9 +99,13 @@ export MONITOR_ALERTS_EMAIL_API_KEY=...                 # Brevo API key
 export MONITOR_ALERTS_EMAIL_FROM=monitor@example.com
 export MONITOR_ALERTS_EMAIL_TO=ops@example.com,dev@example.com
 export MONITOR_HEARTBEAT_URL=https://hc-ping.com/<uuid>
+export MONITOR_STATUS_PAGE_TITLE="Example status"
 
 ./mvnw spring-boot:run
 ```
+
+To work on the page, run the service as above and `npm run dev` in `web/`: Vite serves
+the page with live reload and sends `/api` to the service on port 8080.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -87,16 +120,18 @@ export MONITOR_HEARTBEAT_URL=https://hc-ping.com/<uuid>
 | `monitor.admin.username` / `password` | `admin` / none | Admin credentials; without a password the admin endpoints are closed |
 | `monitor.alerts.email.api-key`, `from`, `to` | none | Email alerts through Brevo; off unless all three are set |
 | `monitor.heartbeat.url` | none | URL pinged after every complete run |
+| `monitor.status-page.title` | `Service status` | Title of the status page |
 
 Secrets (admin password, Brevo key) belong in environment variables, never in files.
 
 ## Tests
 
 ```bash
-./mvnw verify
+./mvnw verify                 # service: 47 tests
+cd web && npm ci && npm test  # status page: 32 tests
 ```
 
-43 tests. Integration tests run against a real PostgreSQL started with Testcontainers
+Integration tests run against a real PostgreSQL started with Testcontainers
 (Docker required). Without Docker, point them at an empty database instead:
 
 ```bash
@@ -105,7 +140,38 @@ TEST_DATABASE_USER=postgres ./mvnw verify
 ```
 
 HTTP calls (checks, Brevo, heartbeat) are tested against a local stub server, so no
-test needs the internet.
+test needs the internet. The page is tested with Vitest: the formatting rules, both
+languages, and the rendering in jsdom, including that names from the API can never be
+read as HTML.
+
+The page's dependencies are locked with npm 11. npm 10 (bundled with Node 22) installs
+them fine with `npm ci`, but fails to add or update them; use `npx npm@11 install` for
+that.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs three jobs:
+
+1. **web**: type check, tests and build of the page.
+2. **backend**: `./mvnw verify`, with PostgreSQL in Testcontainers.
+3. **image**: builds the Docker image (layers cached between runs), starts it next to
+   a PostgreSQL container and checks the health endpoint, the page and the API, and that
+   it does not run as root. On `main` it pushes the image to
+   `ghcr.io/rubenoliveiras/service-health-monitor`.
+
+Actions minutes are limited for private repositories, so while this one is private the
+jobs run only when started by hand (Actions → CI → Run workflow); once public, they run
+on every push and pull request.
+
+## Security
+
+- Public endpoints are read-only and never expose target URLs or error messages.
+- The admin endpoints need HTTP Basic credentials; everything not listed is denied.
+- The page is built with DOM calls and `textContent` only, never `innerHTML`, and is
+  served with a strict Content Security Policy (scripts, styles and requests from the
+  same origin only, no framing).
+- Hashed files under `/assets` are cached for a year; `index.html` is never cached, so
+  a new release is picked up at once.
 
 ## Limitations
 
@@ -118,5 +184,5 @@ test needs the internet.
 
 1. ~~Targets, scheduled checks, results in PostgreSQL, retention~~
 2. ~~Incidents, email alerts, heartbeat, REST API with Spring Security and OpenAPI~~
-3. Public status page (TypeScript), Docker image and CI with GitHub Actions
+3. ~~Public status page (TypeScript), Docker image and CI with GitHub Actions~~
 4. Deployment on Kubernetes (k3s) with infrastructure defined in Terraform

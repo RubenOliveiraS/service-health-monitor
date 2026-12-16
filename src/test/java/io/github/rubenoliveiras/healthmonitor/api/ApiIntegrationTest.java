@@ -32,7 +32,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "monitor.scheduling.enabled=false",
         "monitor.admin.username=admin",
-        "monitor.admin.password=correct-horse-battery"})
+        "monitor.admin.password=correct-horse-battery",
+        "monitor.status-page.title=Example status"})
 @AutoConfigureMockMvc
 class ApiIntegrationTest extends PostgresTestBase {
 
@@ -96,6 +97,7 @@ class ApiIntegrationTest extends PostgresTestBase {
     void statusIsPublicAndSummarisesEveryEnabledService() throws Exception {
         mvc.perform(get("/api/status"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Example status"))
                 .andExpect(jsonPath("$.overall").value("PARTIAL_OUTAGE"))
                 .andExpect(jsonPath("$.services", hasSize(2)))
                 .andExpect(jsonPath("$.services[0].name").value("api"))

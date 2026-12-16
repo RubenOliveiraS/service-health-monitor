@@ -4,3 +4,7 @@ target/
 .vscode/
 .DS_Store
 .env
+
+# Built by web/ (npm run build)
+src/main/resources/static/
+web/node_modules/

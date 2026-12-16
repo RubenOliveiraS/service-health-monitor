@@ -42,13 +42,15 @@ public class StatusQueryService {
     private final CheckResultRepository results;
     private final IncidentRepository incidents;
     private final Clock clock;
+    private final StatusPageProperties page;
 
     public StatusQueryService(MonitoredServiceRepository services, CheckResultRepository results,
-                              IncidentRepository incidents, Clock clock) {
+                              IncidentRepository incidents, Clock clock, StatusPageProperties page) {
         this.services = services;
         this.results = results;
         this.incidents = incidents;
         this.clock = clock;
+        this.page = page;
     }
 
     public StatusResponse status() {
@@ -75,7 +77,7 @@ public class StatusQueryService {
                     percentage(quarter.get(service.getId())),
                     open == null ? null : open.getStartedAt()));
         }
-        return new StatusResponse(overall(statuses), now, statuses);
+        return new StatusResponse(page.title(), overall(statuses), now, statuses);
     }
 
     public UptimeResponse uptime(String name, int days) {

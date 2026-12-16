@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies; everything else stays out of the build context.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/
+!web/
+src/main/resources/static/
+web/node_modules/
+web/dist/

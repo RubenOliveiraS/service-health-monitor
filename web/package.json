@@ -1,0 +1,19 @@
+{
+  "name": "service-health-monitor-web",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Public status page for service-health-monitor",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.5",
+    "vitest": "5.1.1"
+  }
+}

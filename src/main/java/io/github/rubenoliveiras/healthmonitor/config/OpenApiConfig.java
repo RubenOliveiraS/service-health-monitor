@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @OpenAPIDefinition(info = @Info(
         title = "service-health-monitor",
-        version = "0.2",
+        version = "0.3",
         description = "Status, uptime and incidents of the monitored services"))
 @SecurityScheme(name = "admin", type = SecuritySchemeType.HTTP, scheme = "basic")
 public class OpenApiConfig {
