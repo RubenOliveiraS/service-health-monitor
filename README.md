@@ -242,3 +242,7 @@ on every push and pull request.
 4. ~~Kubernetes manifests (k3s, Kustomize), multi-architecture image, manifest checks in CI~~
 5. ~~Infrastructure in Terraform (a k3s machine on Oracle Cloud), HTTPS, database backups~~
 6. The real deployment for OuScouting, then automatic deploys (GitOps)
+
+## License
+
+[MIT](LICENSE).

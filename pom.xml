@@ -16,6 +16,12 @@
     <version>0.1.0-SNAPSHOT</version>
     <name>service-health-monitor</name>
     <description>Checks the health endpoints of web services, stores the results and opens incidents.</description>
+    <licenses>
+        <license>
+            <name>MIT</name>
+            <url>https://opensource.org/license/mit</url>
+        </license>
+    </licenses>
 
     <properties>
         <java.version>21</java.version>
