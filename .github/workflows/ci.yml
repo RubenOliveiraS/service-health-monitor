@@ -17,7 +17,9 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/service-health-monitor
+  # Written out in lowercase: image names must be, and the owner's name has capitals.
+  # The Kubernetes manifests pull this same name.
+  IMAGE: ghcr.io/rubenoliveiras/service-health-monitor
 
 jobs:
   web:
@@ -150,7 +152,7 @@ jobs:
           test "$(docker exec app id -u)" != "0"
 
       - if: failure()
-        run: docker logs app
+        run: docker logs app || echo "The app container never started."
 
       # Publishes from main: on a push, or when started by hand to publish again
       # without a new commit. Never from a pull request.
