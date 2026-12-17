@@ -196,9 +196,9 @@ that.
 4. **terraform**: `fmt`, `init` with the committed lock file, `validate` and the tests.
 5. **image**: once web, backend and manifests pass, builds the Docker image (layers cached between
    runs), starts it next to a PostgreSQL container and checks the health endpoint, the
-   page and the API, and that it does not run as root. On `main` it builds it for amd64
-   and arm64 and pushes it to `ghcr.io/rubenoliveiras/service-health-monitor`, tagged
-   with the commit SHA and `latest`.
+   page and the API, and that it does not run as root. On `main` (a push, or a run started
+   by hand) it builds it for amd64 and arm64 and pushes it to
+   `ghcr.io/rubenoliveiras/service-health-monitor`, tagged with the commit SHA and `latest`.
 
 Every action is pinned to a full commit SHA, not a tag, so a moved tag cannot change
 what runs.
