@@ -9,6 +9,8 @@ backups.
 
 ![Status page](docs/status-page.png)
 
+*The screenshot shows made-up sample data, not real measurements of these services.*
+
 It lives outside the services it watches on purpose: a monitor that runs on the same
 platform as the app goes down with it and cannot report the outage.
 
